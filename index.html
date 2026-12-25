@@ -459,13 +459,28 @@ $("exportMasterBtn").addEventListener("click",async()=>{const src=M.list.length?
  try{const dl=window.claude?.use?await window.claude.use("downloads"):null;if(!dl)throw 0;await dl.save({filename:"hoofdlijst-poi.csv",data:csv});setStatus("editStatus","Hoofdlijst opgeslagen als CSV.");}
  catch(err){setStatus("editStatus",err?.code==="declined"?"Opslaan geannuleerd.":"Opslaan lukt hier niet.",!(err?.code==="declined"));}});
 
+// Bron: tabblad "Collectie" van de Google Sheet, gepubliceerd als CSV.
+// Dit is dezelfde bron als app.europoi.nl/routeselectie.html.
+const COLLECTIE_URL="https://docs.google.com/spreadsheets/d/e/2PACX-1vSZ2CLZebyrhn0jwUXf3BzwS8puaIrrnnBelX5vvdv1rlPQWd9i5hjIf_YvPsh3XJbny_NReLVi1uq7/pub?gid=398208006&single=true&output=csv";
+// Reserve voor als Google niet bereikbaar is: het bestand in deze repository.
+const RESERVE_URL="pois.csv";
+async function haalPois(url,cache){const c=new AbortController(),t=setTimeout(()=>c.abort(),20000);
+ try{const r=await fetch(url,{cache,signal:c.signal});if(!r.ok)throw new Error("HTTP "+r.status);
+  const tekst=await r.text();if(/^\s*<(!doctype|html)/i.test(tekst))throw new Error("geen CSV ontvangen");
+  const {pois,skipped}=rowsToPois(splitDelimited(tekst));if(!pois.length)throw new Error("leeg bestand");
+  // Dezelfde POI (Plus Code + naam) kan er vaker in staan, bijvoorbeeld per categorie: toon hem één keer.
+  const gezien=new Set(),uniek=pois.filter(p=>{const k=p.pluscode+"|"+p.name.toLowerCase();if(gezien.has(k))return false;gezien.add(k);return true;});
+  return {pois:uniek,skipped};}
+ finally{clearTimeout(t);}}
 async function connectMaster(){
- try{const r=await fetch("pois.csv",{cache:"no-cache"});if(!r.ok)throw new Error("HTTP "+r.status);
-  const {pois,skipped}=rowsToPois(splitDelimited(await r.text()));if(!pois.length)throw new Error("leeg bestand");
-  S.pois=pois;S.isSample=false;
-  setStatus("poiStatus",`EuroPoi-verzameling geladen: ${pois.length} POI's`+(skipped.length?` (${skipped.length} rijen zonder geldige locatie overgeslagen).`:"."));
-  render();}
- catch(e){setStatus("poiStatus","De EuroPoi-verzameling kon niet worden geladen. Kies zelf een POI-bestand; nu staan er 4 voorbeeldpunten.",true);}}
+ let res,reserve=false;
+ try{res=await haalPois(COLLECTIE_URL,"no-store");}
+ catch(e){try{res=await haalPois(RESERVE_URL,"no-cache");reserve=true;}catch(e2){res=null;}}
+ if(!S.isSample)return; // de gebruiker heeft intussen zelf een POI-bestand gekozen
+ if(!res){setStatus("poiStatus","De EuroPoi-verzameling kon niet worden geladen. Kies zelf een POI-bestand; nu staan er 4 voorbeeldpunten.",true);return;}
+ S.pois=res.pois;S.isSample=false;
+ setStatus("poiStatus",(reserve?"De actuele collectie is nu niet bereikbaar. Oudere reservekopie geladen: ":"Actuele EuroPoi-collectie geladen: ")+`${res.pois.length} POI's`+(res.skipped.length?` (${res.skipped.length} rijen zonder geldige locatie overgeslagen).`:"."),reserve);
+ render();}
 
 /* ---------- start met voorbeeld ---------- */
 S.route=prepRoute(SAMPLE_ROUTE.split(";").map(s=>s.split(",").map(Number)));S.routeName=SAMPLE_ROUTE_NAME;$("catName").value=SAMPLE_ROUTE_NAME;
