@@ -343,8 +343,8 @@ function drawLeaflet(){
   L.circleMarker([r.lat,r.lng],{radius:inn?7:5,color:"#ffffff",weight:1.5,fillColor:inn?col("--accent"):col("--out"),fillOpacity:1})
    .bindPopup(`<b>${esc(r.name||"(zonder naam)")}</b><br>${Math.round(r.d).toLocaleString("nl-NL")} m van de route, na ${(r.km/1000).toFixed(1).replace(".",",")} km<br><span style="font-family:var(--mono);font-size:.8rem">${esc(r.pluscode)}</span>${inn?"":"<br><i>Valt buiten de gekozen afstand</i>"}`)
    .addTo(LM.layer);}}
-function draw(){if(window.L){try{$("lmap").hidden=false;$("map").hidden=true;drawLeaflet();return;}catch(e){console.error(e);}}
- $("lmap").hidden=true;$("map").hidden=false;drawSvg();}
+function draw(){if(window.L){try{$("lmap").hidden=false;$("map").toggleAttribute("hidden",true);drawLeaflet();return;}catch(e){console.error(e);}}
+ $("lmap").hidden=true;$("map").toggleAttribute("hidden",false);drawSvg();}
 function drawSvg(){const svg=$("map"),W=800,H=420,pad=20;svg.innerHTML="";if(!S.route)return;
  const all=S.route.pts.concat(S.results.filter(r=>r.d<=Math.max(S.maxD*3,3000)).map(r=>[r.lat,r.lng]));
  let minLa=Infinity,maxLa=-Infinity,minLo=Infinity,maxLo=-Infinity;for(const [a,b] of all){minLa=Math.min(minLa,a);maxLa=Math.max(maxLa,a);minLo=Math.min(minLo,b);maxLo=Math.max(maxLo,b);}
