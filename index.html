@@ -39,7 +39,7 @@ header p{margin:.4rem 0 0;color:var(--muted);max-width:68ch}
 .step{font-family:var(--mono);font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
 label{font-weight:700;font-size:.9rem}
 .hint{font-size:.85rem;color:var(--muted);margin:0}
-input[type=text],input[type=number],textarea{width:100%;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 9px}
+input[type=text],input[type=number],textarea,.editform select{width:100%;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 9px}
 textarea{font-family:var(--mono);font-size:.78rem;min-height:70px;resize:vertical}
 input[type=file]{font:inherit;font-size:.85rem;max-width:100%}
 input[type=range]{width:100%;accent-color:var(--accent)}
@@ -189,7 +189,9 @@ pre.csv{font-family:var(--mono);font-size:.72rem;background:var(--bg);border:1px
     <form class="editform" id="editForm" hidden>
       <h2 id="editTitle">POI bewerken</h2>
       <label for="fName">Naam</label><input type="text" id="fName" required>
+      <label for="fNameLang">Taal van de naam</label><select id="fNameLang"></select>
       <label for="fDesc">Omschrijving</label><textarea id="fDesc"></textarea>
+      <label for="fLang">Taal van de omschrijving</label><select id="fLang"></select>
       <div class="two"><div><label for="fLat">Breedte (lat)</label><input type="text" id="fLat" inputmode="decimal"></div><div><label for="fLng">Lengte (lng)</label><input type="text" id="fLng" inputmode="decimal"></div></div>
       <label for="fPc">Plus Code</label><input type="text" id="fPc" placeholder="bijv. 9F485873+CJ">
       <p class="hint">Vul coördinaten óf een volledige Plus Code in; het andere wordt berekend.</p>
@@ -259,11 +261,18 @@ function parseGpx(text){const doc=new DOMParser().parseFromString(text,"applicat
  return {pts,kind,name:nameEl?nameEl.textContent.trim():""};}
 
 /* ---------- POI-tabel inlezen ---------- */
+const TALEN=[["","Bedieningstaal van de app"],["nl","Nederlands"],["de","Duits"],["fr","Frans"],["en","Engels"],["es","Spaans"],["it","Italiaans"],["pt","Portugees"],["ca","Catalaans"],["da","Deens"],["sv","Zweeds"],["nb","Noors"],["pl","Pools"],["cs","Tsjechisch"],["hu","Hongaars"],["fy","Fries"]];
+// Zet 'Duits', 'DE' of 'pt_br' om naar de code voor de CSV; ongeldig = leeg.
+function taalCode(v){v=String(v||"").trim().replace(/_/g,"-");const t=TALEN.find(x=>x[0]&&x[1].toLowerCase()===v.toLowerCase());if(t)return t[0];
+  const m=v.match(/^([a-z]{2,3})(?:-([a-z]{2}|[a-z]{4}))?$/i);if(!m)return "";return m[1].toLowerCase()+(m[2]?"-"+(m[2].length===2?m[2].toUpperCase():m[2][0].toUpperCase()+m[2].slice(1).toLowerCase()):"");}
+function vulTaal(sel,waarde){sel.innerHTML="";const w=taalCode(waarde);const lijst=TALEN.some(t=>t[0]===w)?TALEN:TALEN.concat([[w,w]]);
+  for(const [c,n] of lijst)sel.add(new Option(n,c));sel.value=w;}
 const COLS={lat:["lat","latitude","breedtegraad","breedte"],lng:["lng","lon","long","longitude","lengtegraad","lengte"],
  pluscode:["pluscode","plus code","plus_code","olc","code"],name:["name","naam","titel","title"],
  desc:["desc","description","omschrijving","beschrijving","tekst"],category:["category","categorie","cat"],
- radius:["radius","straal"],mp3:["mp3","audio","geluid","url"]};
-const EUROPOI_ORDER=["lat","lng","pluscode","name","desc","category","radius","mp3"];
+ radius:["radius","straal"],mp3:["mp3","audio","geluid","url"],
+ lang:["lang","taal"],namelang:["namelang","name_lang","naamtaal"]};
+const EUROPOI_ORDER=["lat","lng","pluscode","name","desc","category","radius","mp3","lang","namelang"];
 function splitDelimited(text){text=text.replace(/^﻿/,"");
  const first=text.split(/\r?\n/).find(l=>l.trim())||"";
  const counts={"\t":(first.match(/\t/g)||[]).length,";":(first.match(/;/g)||[]).length,",":(first.match(/,/g)||[]).length};
@@ -289,7 +298,7 @@ function rowsToPois(rows){if(!rows.length)throw new Error("Geen rijen gevonden."
   let lat=num(map.lat!=null?row[map.lat]:""),lng=num(map.lng!=null?row[map.lng]:"");const pc=g("pluscode");
   if((isNaN(lat)||isNaN(lng))&&pc){const d=OLC.decode(pc);if(d){lat=d.lat;lng=d.lng;}}
   if(isNaN(lat)||isNaN(lng)||Math.abs(lat)>90||Math.abs(lng)>180){skipped.push(r+1);continue;}
-  pois.push({lat,lng,pluscode:pc||OLC.encode(lat,lng),name:g("name"),desc:g("desc"),category:g("category"),radius:g("radius")||"0",mp3:g("mp3")});}
+  pois.push({lat,lng,pluscode:pc||OLC.encode(lat,lng),name:g("name"),desc:g("desc"),category:g("category"),radius:g("radius")||"0",mp3:g("mp3"),lang:taalCode(g("lang")),namelang:taalCode(g("namelang"))});}
  return {pois,skipped};}
 
 /* ---------- toestand en weergave ---------- */
@@ -303,9 +312,9 @@ function compute(){if(!S.route){S.results=[];return;}
 // Zelfde formaat als EuroPoi's eigen export: tekstvelden tussen dubbele quotes, interne quotes verdubbeld.
 // Nodig omdat EuroPoi bij het inlezen zowel ; als , als scheidingsteken ziet (buiten quotes).
 function q(v){return '"'+String(v??"").replace(/"/g,'""').replace(/[\r\n\t]+/g," ").trim()+'"';}
-function euroRow(r,cat){return [(+r.lat).toFixed(6),(+r.lng).toFixed(6),q(r.pluscode||OLC.encode(+r.lat,+r.lng)),q(r.name),q(r.desc),q(cat),String(parseInt(r.radius,10)||0),q(r.mp3)].join(";");}
+function euroRow(r,cat){return [(+r.lat).toFixed(6),(+r.lng).toFixed(6),q(r.pluscode||OLC.encode(+r.lat,+r.lng)),q(r.name),q(r.desc),q(cat),String(parseInt(r.radius,10)||0),q(r.mp3),q(taalCode(r.lang)),q(taalCode(r.namelang))].join(";");}
 function buildCsv(){const cat=$("catName").value.trim(),keep=$("keepCat").checked;
- const lines=["lat;lng;pluscode;name;desc;category;radius;mp3"];
+ const lines=["lat;lng;pluscode;name;desc;category;radius;mp3;lang;namelang"];
  for(const r of S.results){if(r.d>S.maxD)continue;
   lines.push(euroRow(r,keep&&r.category?r.category:cat));}
  return "﻿"+lines.join("\r\n")+"\r\n";}
@@ -409,8 +418,8 @@ $("copyBtn").addEventListener("click",()=>{const csv=buildCsv().replace(/^﻿/,"
 
 /* ---------- hoofdlijst (blijvend opgeslagen bij de app) ---------- */
 const M={db:null,col:null,canWrite:false,list:[],pending:null,confirmReplace:false,editId:null,confirmDel:false,busy:false};
-const FIELDS=["lat","lng","pluscode","name","desc","category","radius","mp3"];
-function toDoc(p){return {lat:+p.lat,lng:+p.lng,pluscode:p.pluscode||OLC.encode(+p.lat,+p.lng),name:p.name||"",desc:p.desc||"",category:p.category||"",radius:String(p.radius||"0"),mp3:p.mp3||"",updated:new Date().toISOString()};}
+const FIELDS=["lat","lng","pluscode","name","desc","category","radius","mp3","lang","namelang"];
+function toDoc(p){return {lat:+p.lat,lng:+p.lng,pluscode:p.pluscode||OLC.encode(+p.lat,+p.lng),name:p.name||"",desc:p.desc||"",category:p.category||"",radius:String(p.radius||"0"),mp3:p.mp3||"",lang:taalCode(p.lang),namelang:taalCode(p.namelang),updated:new Date().toISOString()};}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function withRetry(fn){for(let i=0;;i++){try{return await fn();}catch(e){if(i<5&&(e?.code==="resource_exhausted"||e?.code==="unavailable")){await sleep(400*(i+1)+Math.random()*300);continue;}throw e;}}}
 async function runBulk(tasks,label){M.busy=true;let done=0;const total=tasks.length;setStatus("poiStatus",`${label}: 0 van ${total}…`);
@@ -434,8 +443,8 @@ function renderMaster(){$("masterCount").textContent=M.list.length;const q=$("ma
 $("masterSearch").addEventListener("input",renderMaster);
 function openEdit(p){M.editId=p?p._id:null;M.confirmDel=false;$("editForm").hidden=false;$("editTitle").textContent=p?"POI bewerken":"Nieuwe POI";
  $("fName").value=p?.name||"";$("fDesc").value=p?.desc||"";$("fLat").value=p?p.lat:"";$("fLng").value=p?p.lng:"";$("fPc").value=p?.pluscode||"";
- $("fRad").value=p?.radius||"0";$("fCat").value=p?.category||"";$("fMp3").value=p?.mp3||"";$("delBtn").hidden=!p;$("delBtn").textContent="Verwijderen";
- setStatus("editStatus","");["fName","fDesc","fLat","fLng","fPc","fRad","fCat","fMp3","saveBtn","delBtn"].forEach(id=>$(id).disabled=!M.canWrite);
+ $("fRad").value=p?.radius||"0";$("fCat").value=p?.category||"";$("fMp3").value=p?.mp3||"";vulTaal($("fLang"),p?.lang);vulTaal($("fNameLang"),p?.namelang);$("delBtn").hidden=!p;$("delBtn").textContent="Verwijderen";
+ setStatus("editStatus","");["fName","fDesc","fLat","fLng","fPc","fRad","fCat","fMp3","fLang","fNameLang","saveBtn","delBtn"].forEach(id=>$(id).disabled=!M.canWrite);
  if(!M.canWrite)setStatus("editStatus","Alleen-lezen: je kunt deze lijst bekijken maar niet wijzigen.");renderMaster();}
 $("masterBody").addEventListener("click",e=>{const tr=e.target.closest("tr[data-id]");if(tr)openEdit(M.list.find(p=>p._id===tr.dataset.id));});
 $("masterBody").addEventListener("keydown",e=>{if(e.key==="Enter"){const tr=e.target.closest("tr[data-id]");if(tr)openEdit(M.list.find(p=>p._id===tr.dataset.id));}});
@@ -448,14 +457,14 @@ $("editForm").addEventListener("submit",async e=>{e.preventDefault();if(!M.canWr
  if(isNaN(lat)||isNaN(lng)){setStatus("editStatus","Vul coördinaten of een Plus Code in.",true);return;}
  if(!$("fName").value.trim()){setStatus("editStatus","Geef de POI een naam.",true);return;}
  const pcOut=(orig&&pc===orig.pluscode&&(lat!==orig.lat||lng!==orig.lng))?"":pc;
- const body=toDoc({lat,lng,pluscode:pcOut||OLC.encode(lat,lng),name:$("fName").value.trim(),desc:$("fDesc").value.trim(),category:$("fCat").value.trim(),radius:$("fRad").value.trim()||"0",mp3:$("fMp3").value.trim()});
+ const body=toDoc({lat,lng,pluscode:pcOut||OLC.encode(lat,lng),name:$("fName").value.trim(),desc:$("fDesc").value.trim(),category:$("fCat").value.trim(),radius:$("fRad").value.trim()||"0",mp3:$("fMp3").value.trim(),lang:$("fLang").value,namelang:$("fNameLang").value});
  try{const ref=M.editId?M.col.doc(M.editId):M.col.doc();await withRetry(()=>ref.set(body));M.editId=ref.id;$("fPc").value=body.pluscode;$("fLat").value=body.lat;$("fLng").value=body.lng;$("delBtn").hidden=false;$("editTitle").textContent="POI bewerken";setStatus("editStatus",`Opgeslagen: ${body.name}.`);}
  catch(err){setStatus("editStatus",dbErr(err),true);}});
 $("delBtn").addEventListener("click",async()=>{if(!M.editId||!M.canWrite)return;
  if(!M.confirmDel){M.confirmDel=true;$("delBtn").textContent="Ja, verwijderen";return;}
  try{await withRetry(()=>M.col.doc(M.editId).delete());$("editForm").hidden=true;M.editId=null;renderMaster();}catch(err){setStatus("editStatus",dbErr(err),true);}});
 $("exportMasterBtn").addEventListener("click",async()=>{const src=M.list.length?M.list:S.pois;
- const csv="﻿"+["lat;lng;pluscode;name;desc;category;radius;mp3"].concat(src.map(r=>euroRow(r,r.category))).join("\r\n")+"\r\n";
+ const csv="﻿"+["lat;lng;pluscode;name;desc;category;radius;mp3;lang;namelang"].concat(src.map(r=>euroRow(r,r.category))).join("\r\n")+"\r\n";
  try{const dl=window.claude?.use?await window.claude.use("downloads"):null;if(!dl)throw 0;await dl.save({filename:"hoofdlijst-poi.csv",data:csv});setStatus("editStatus","Hoofdlijst opgeslagen als CSV.");}
  catch(err){setStatus("editStatus",err?.code==="declined"?"Opslaan geannuleerd.":"Opslaan lukt hier niet.",!(err?.code==="declined"));}});
 
