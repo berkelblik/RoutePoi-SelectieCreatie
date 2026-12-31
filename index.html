@@ -271,8 +271,8 @@ const COLS={lat:["lat","latitude","breedtegraad","breedte"],lng:["lng","lon","lo
  pluscode:["pluscode","plus code","plus_code","olc","code"],name:["name","naam","titel","title"],
  desc:["desc","description","omschrijving","beschrijving","tekst"],category:["category","categorie","cat"],
  radius:["radius","straal"],mp3:["mp3","audio","geluid","url"],
- lang:["lang","taal"],namelang:["namelang","name_lang","naamtaal"]};
-const EUROPOI_ORDER=["lat","lng","pluscode","name","desc","category","radius","mp3","lang","namelang"];
+ lang:["lang","taal"],namelang:["namelang","name_lang","naamtaal"],route:["route","routes"]};
+const EUROPOI_ORDER=["lat","lng","pluscode","name","desc","category","radius","mp3","lang","namelang","route"];
 function splitDelimited(text){text=text.replace(/^﻿/,"");
  const first=text.split(/\r?\n/).find(l=>l.trim())||"";
  const counts={"\t":(first.match(/\t/g)||[]).length,";":(first.match(/;/g)||[]).length,",":(first.match(/,/g)||[]).length};
@@ -298,7 +298,7 @@ function rowsToPois(rows){if(!rows.length)throw new Error("Geen rijen gevonden."
   let lat=num(map.lat!=null?row[map.lat]:""),lng=num(map.lng!=null?row[map.lng]:"");const pc=g("pluscode");
   if((isNaN(lat)||isNaN(lng))&&pc){const d=OLC.decode(pc);if(d){lat=d.lat;lng=d.lng;}}
   if(isNaN(lat)||isNaN(lng)||Math.abs(lat)>90||Math.abs(lng)>180){skipped.push(r+1);continue;}
-  pois.push({lat,lng,pluscode:pc||OLC.encode(lat,lng),name:g("name"),desc:g("desc"),category:g("category"),radius:g("radius")||"0",mp3:g("mp3"),lang:taalCode(g("lang")),namelang:taalCode(g("namelang"))});}
+  pois.push({lat,lng,pluscode:pc||OLC.encode(lat,lng),name:g("name"),desc:g("desc"),category:g("category"),radius:g("radius")||"0",mp3:g("mp3"),lang:taalCode(g("lang")),namelang:taalCode(g("namelang")),route:g("route")});}
  return {pois,skipped};}
 
 /* ---------- toestand en weergave ---------- */
@@ -312,9 +312,9 @@ function compute(){if(!S.route){S.results=[];return;}
 // Zelfde formaat als EuroPoi's eigen export: tekstvelden tussen dubbele quotes, interne quotes verdubbeld.
 // Nodig omdat EuroPoi bij het inlezen zowel ; als , als scheidingsteken ziet (buiten quotes).
 function q(v){return '"'+String(v??"").replace(/"/g,'""').replace(/[\r\n\t]+/g," ").trim()+'"';}
-function euroRow(r,cat){return [(+r.lat).toFixed(6),(+r.lng).toFixed(6),q(r.pluscode||OLC.encode(+r.lat,+r.lng)),q(r.name),q(r.desc),q(cat),String(parseInt(r.radius,10)||0),q(r.mp3),q(taalCode(r.lang)),q(taalCode(r.namelang))].join(";");}
+function euroRow(r,cat){return [(+r.lat).toFixed(6),(+r.lng).toFixed(6),q(r.pluscode||OLC.encode(+r.lat,+r.lng)),q(r.name),q(r.desc),q(cat),String(parseInt(r.radius,10)||0),q(r.mp3),q(taalCode(r.lang)),q(taalCode(r.namelang)),q(r.route)].join(";");}
 function buildCsv(){const cat=$("catName").value.trim(),keep=$("keepCat").checked;
- const lines=["lat;lng;pluscode;name;desc;category;radius;mp3;lang;namelang"];
+ const lines=["lat;lng;pluscode;name;desc;category;radius;mp3;lang;namelang;route"];
  for(const r of S.results){if(r.d>S.maxD)continue;
   lines.push(euroRow(r,keep&&r.category?r.category:cat));}
  return "﻿"+lines.join("\r\n")+"\r\n";}
@@ -418,8 +418,8 @@ $("copyBtn").addEventListener("click",()=>{const csv=buildCsv().replace(/^﻿/,"
 
 /* ---------- hoofdlijst (blijvend opgeslagen bij de app) ---------- */
 const M={db:null,col:null,canWrite:false,list:[],pending:null,confirmReplace:false,editId:null,confirmDel:false,busy:false};
-const FIELDS=["lat","lng","pluscode","name","desc","category","radius","mp3","lang","namelang"];
-function toDoc(p){return {lat:+p.lat,lng:+p.lng,pluscode:p.pluscode||OLC.encode(+p.lat,+p.lng),name:p.name||"",desc:p.desc||"",category:p.category||"",radius:String(p.radius||"0"),mp3:p.mp3||"",lang:taalCode(p.lang),namelang:taalCode(p.namelang),updated:new Date().toISOString()};}
+const FIELDS=["lat","lng","pluscode","name","desc","category","radius","mp3","lang","namelang","route"];
+function toDoc(p){return {lat:+p.lat,lng:+p.lng,pluscode:p.pluscode||OLC.encode(+p.lat,+p.lng),name:p.name||"",desc:p.desc||"",category:p.category||"",radius:String(p.radius||"0"),mp3:p.mp3||"",lang:taalCode(p.lang),namelang:taalCode(p.namelang),route:p.route||"",updated:new Date().toISOString()};}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function withRetry(fn){for(let i=0;;i++){try{return await fn();}catch(e){if(i<5&&(e?.code==="resource_exhausted"||e?.code==="unavailable")){await sleep(400*(i+1)+Math.random()*300);continue;}throw e;}}}
 async function runBulk(tasks,label){M.busy=true;let done=0;const total=tasks.length;setStatus("poiStatus",`${label}: 0 van ${total}…`);
@@ -457,14 +457,14 @@ $("editForm").addEventListener("submit",async e=>{e.preventDefault();if(!M.canWr
  if(isNaN(lat)||isNaN(lng)){setStatus("editStatus","Vul coördinaten of een Plus Code in.",true);return;}
  if(!$("fName").value.trim()){setStatus("editStatus","Geef de POI een naam.",true);return;}
  const pcOut=(orig&&pc===orig.pluscode&&(lat!==orig.lat||lng!==orig.lng))?"":pc;
- const body=toDoc({lat,lng,pluscode:pcOut||OLC.encode(lat,lng),name:$("fName").value.trim(),desc:$("fDesc").value.trim(),category:$("fCat").value.trim(),radius:$("fRad").value.trim()||"0",mp3:$("fMp3").value.trim(),lang:$("fLang").value,namelang:$("fNameLang").value});
+ const body=toDoc({route:orig?.route||"",lat,lng,pluscode:pcOut||OLC.encode(lat,lng),name:$("fName").value.trim(),desc:$("fDesc").value.trim(),category:$("fCat").value.trim(),radius:$("fRad").value.trim()||"0",mp3:$("fMp3").value.trim(),lang:$("fLang").value,namelang:$("fNameLang").value});
  try{const ref=M.editId?M.col.doc(M.editId):M.col.doc();await withRetry(()=>ref.set(body));M.editId=ref.id;$("fPc").value=body.pluscode;$("fLat").value=body.lat;$("fLng").value=body.lng;$("delBtn").hidden=false;$("editTitle").textContent="POI bewerken";setStatus("editStatus",`Opgeslagen: ${body.name}.`);}
  catch(err){setStatus("editStatus",dbErr(err),true);}});
 $("delBtn").addEventListener("click",async()=>{if(!M.editId||!M.canWrite)return;
  if(!M.confirmDel){M.confirmDel=true;$("delBtn").textContent="Ja, verwijderen";return;}
  try{await withRetry(()=>M.col.doc(M.editId).delete());$("editForm").hidden=true;M.editId=null;renderMaster();}catch(err){setStatus("editStatus",dbErr(err),true);}});
 $("exportMasterBtn").addEventListener("click",async()=>{const src=M.list.length?M.list:S.pois;
- const csv="﻿"+["lat;lng;pluscode;name;desc;category;radius;mp3;lang;namelang"].concat(src.map(r=>euroRow(r,r.category))).join("\r\n")+"\r\n";
+ const csv="﻿"+["lat;lng;pluscode;name;desc;category;radius;mp3;lang;namelang;route"].concat(src.map(r=>euroRow(r,r.category))).join("\r\n")+"\r\n";
  try{const dl=window.claude?.use?await window.claude.use("downloads"):null;if(!dl)throw 0;await dl.save({filename:"hoofdlijst-poi.csv",data:csv});setStatus("editStatus","Hoofdlijst opgeslagen als CSV.");}
  catch(err){setStatus("editStatus",err?.code==="declined"?"Opslaan geannuleerd.":"Opslaan lukt hier niet.",!(err?.code==="declined"));}});
 
